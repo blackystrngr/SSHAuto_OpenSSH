@@ -38,6 +38,16 @@ class Logger:
             return text
         return "".join(codes) + text + Color.RESET
 
+    @staticmethod
+    def _fmt(msg, args):
+        """Accept logging-style calls too: log.info("x %s", value)."""
+        if not args:
+            return msg
+        try:
+            return str(msg) % args
+        except (TypeError, ValueError):
+            return " ".join([str(msg), *map(str, args)])
+
     def _emit(self, tag, color, message, symbol):
         ts = time.strftime("%H:%M:%S")
         with self._lock:
@@ -50,15 +60,15 @@ class Logger:
                 except Exception:
                     pass
 
-    def debug(self, msg):
+    def debug(self, msg, *args):
         if self.verbose:
-            self._emit("DEBUG", Color.WHITE, self._paint(msg, Color.DIM), "•")
-    def info(self, msg):   self._emit("INFO", Color.CYAN, msg, "ℹ")
-    def success(self, msg): self._emit("SUCCESS", Color.GREEN, msg, "✔")
-    def warning(self, msg): self._emit("WARNING", Color.YELLOW, msg, "⚠")
-    def important(self, msg): self._emit("IMPORTANT", Color.MAGENTA, self._paint(msg, Color.BOLD, Color.MAGENTA), "★")
-    def error(self, msg):  self._emit("ERROR", Color.RED, msg, "✖")
-    def critical(self, msg): self._emit("CRITICAL", Color.WHITE, self._paint(f" {msg} ", Color.BOLD, Color.BG_RED), "☠")
+            self._emit("DEBUG", Color.WHITE, self._paint(self._fmt(msg, args), Color.DIM), "•")
+    def info(self, msg, *args):   self._emit("INFO", Color.CYAN, self._fmt(msg, args), "ℹ")
+    def success(self, msg, *args): self._emit("SUCCESS", Color.GREEN, self._fmt(msg, args), "✔")
+    def warning(self, msg, *args): self._emit("WARNING", Color.YELLOW, self._fmt(msg, args), "⚠")
+    def important(self, msg, *args): self._emit("IMPORTANT", Color.MAGENTA, self._paint(self._fmt(msg, args), Color.BOLD, Color.MAGENTA), "★")
+    def error(self, msg, *args):  self._emit("ERROR", Color.RED, self._fmt(msg, args), "✖")
+    def critical(self, msg, *args): self._emit("CRITICAL", Color.WHITE, self._paint(f" {self._fmt(msg, args)} ", Color.BOLD, Color.BG_RED), "☠")
     def rule(self, title=""):
         width = 60
         if self.no_color:

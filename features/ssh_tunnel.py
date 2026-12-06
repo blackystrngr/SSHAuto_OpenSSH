@@ -22,7 +22,7 @@ HOST_KEYS = (("ed25519", ""), ("rsa", "-b 3072"), ("ecdsa", "-b 256"))
 OPTIONAL = ("PerSourcePenalties no",)
 
 
-def render_config(port: int, optional: tuple[str, ...] = OPTIONAL) -> str:
+def render_config(port: int, optional: tuple[str, ...] = OPTIONAL, legacy: bool = False) -> str:
     """sshd_config of the tunnel backend: loopback only, no PAM, and no practical limit on connections that are
     still logging in (MaxStartups start:rate:full; the default 10:30:100 refuses 30% beyond 10 and everything at 100)."""
     keys = "\n".join(f"HostKey {SSH_TUNNEL_DIR}/ssh_host_{t}_key" for t, _ in HOST_KEYS)
@@ -37,7 +37,7 @@ def render_config(port: int, optional: tuple[str, ...] = OPTIONAL) -> str:
         f"Banner {SSH_TUNNEL_BANNER}",
         "UsePAM no",
         "PasswordAuthentication yes",
-        "KbdInteractiveAuthentication no",
+        "ChallengeResponseAuthentication no" if legacy else "KbdInteractiveAuthentication no",
         "PubkeyAuthentication yes",
         "PermitRootLogin no",
         "PermitEmptyPasswords no",
@@ -122,21 +122,26 @@ class SSHTunnelFeature(BaseFeature):
         for f in (SSH_TUNNEL_CONFIG, SSH_TUNNEL_BANNER):
             f.unlink(missing_ok=True)
         Shell.run("systemctl daemon-reload", check=False, timeout=10)
-        log.info("OpenSSH tunnel backend removed (host keys kept in %s)", SSH_TUNNEL_DIR)
+        log.info(f"OpenSSH tunnel backend removed (host keys kept in {SSH_TUNNEL_DIR})")
 
     def _write_valid_config(self, port: int) -> None:
         """Write the config, dropping optional directives this OpenSSH version does not know."""
         optional = list(OPTIONAL)
+        legacy = False
         while True:
-            SSH_TUNNEL_CONFIG.write_text(render_config(port, tuple(optional)))
+            SSH_TUNNEL_CONFIG.write_text(render_config(port, tuple(optional), legacy))
             res = Shell.run(f"/usr/sbin/sshd -t -f {SSH_TUNNEL_CONFIG}", check=False, timeout=15)
             if res.ok:
                 return
+            if not legacy and "KbdInteractiveAuthentication" in (res.stderr + res.stdout):
+                log.info("OpenSSH here predates KbdInteractiveAuthentication; using ChallengeResponseAuthentication.")
+                legacy = True
+                continue
             bad = next((o for o in optional if o.split()[0] in (res.stderr + res.stdout)), None)
             if bad is None:
-                log.error("sshd rejected the tunnel config: %s", (res.stderr or res.stdout).strip())
+                log.error(f"sshd rejected the tunnel config: {(res.stderr or res.stdout).strip()}")
                 return
-            log.info("OpenSSH here does not know %s; leaving it out.", bad.split()[0])
+            log.info(f"OpenSSH here does not know {bad.split()[0]}; leaving it out.")
             optional.remove(bad)
 
     def _retire_dropbear(self) -> None:

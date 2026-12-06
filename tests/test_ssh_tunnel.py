@@ -50,3 +50,18 @@ def test_generated_config_is_accepted_by_a_real_sshd(tmp_path, monkeypatch):
         if opt and "PerSourcePenalties" in res.stderr:
             continue                                   # older OpenSSH: the installer drops this line
         assert res.returncode == 0, res.stderr
+
+
+def test_logger_accepts_logging_style_args(capsys):
+    from core.logger import log
+    log.info("kept in %s", "/etc/x")          # used to raise: info() takes 2 positional arguments but 3 were given
+    log.error("plain message")
+    log.warning("%d%% done", 5)
+    out = capsys.readouterr().out
+    assert "kept in /etc/x" in out and "plain message" in out and "5% done" in out
+
+
+def test_legacy_openssh_uses_challengeresponse_name():
+    assert "KbdInteractiveAuthentication no" in render_config(110)
+    old = render_config(110, (), legacy=True)
+    assert "ChallengeResponseAuthentication no" in old and "KbdInteractiveAuthentication" not in old
