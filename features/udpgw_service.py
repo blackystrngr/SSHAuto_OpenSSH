@@ -34,7 +34,10 @@ class UdpgwServiceFeature(BaseFeature):
             build_dir = src_dir / "badvpn-build"
             build_dir.mkdir(parents=True, exist_ok=True)
             Shell.run(
-                "cd /tmp/badvpn_src/badvpn-build && cmake .. -DBUILD_NOTHING_BY_DEFAULT=1 -DBUILD_UDPGW=1 && make",
+                # badvpn's CMakeLists asks for CMake < 3.5, which CMake 4 refuses; the policy flag lets it configure
+                # (older CMake just ignores it).
+                "cd /tmp/badvpn_src/badvpn-build && cmake .. -DBUILD_NOTHING_BY_DEFAULT=1 -DBUILD_UDPGW=1 "
+                "-DCMAKE_POLICY_VERSION_MINIMUM=3.5 && make",
                 check=True
             )
             Shell.run("cp /tmp/badvpn_src/badvpn-build/udpgw/badvpn-udpgw /usr/local/bin/badvpn-udpgw", check=True)
