@@ -1,0 +1,167 @@
+"""
+Interactive dashboard, launched by `kk`.
+"""
+from __future__ import annotations
+
+from core.config import state
+from core.exceptions import SSHAutoError
+from core.logger import log
+from dashboard import ui
+from dashboard.monitor import Monitor
+from dashboard.ports import PortManager
+from dashboard.users import UserManager
+
+
+class Dashboard:
+    def __init__(self):
+        self.users = UserManager()
+        self.ports = PortManager()
+        self.monitor = Monitor()
+
+    def run(self):
+        while True:
+            self._render_home()
+            choice = ui.prompt("select")
+            if choice in ("0", "q", "exit"):
+                print("bye.")
+                return
+            self._dispatch(choice)
+
+    def _render_home(self):
+        ui.clear()
+        ui.header("sshauto dashboard", "type a number, or 'q' to quit")
+        stats = self._safe_live_stats()
+        if stats:
+            ui.kv_row("Active tunnels", str(stats.active_connections))
+            ui.kv_row("Total accounts", str(stats.total_users))
+            ui.kv_row("Throughput", f"↓ {stats.rx_kbps} kbps   ↑ {stats.tx_kbps} kbps")
+        print()
+        ui.menu([
+            ("1", "Create SSH/websocket user"),
+            ("2", "Delete user"),
+            ("3", "List users"),
+            ("4", "Live connections / bandwidth"),
+            ("5", "Internet speed test"),
+            ("6", "Add custom port"),
+            ("7", "Remove custom port"),
+            ("8", "Show active ports"),
+            ("9", "Server status (services)"),
+            ("0", "Exit"),
+        ])
+
+    def _dispatch(self, choice):
+        actions = {
+            "1": self._create_user,
+            "2": self._delete_user,
+            "3": self._list_users,
+            "4": self._live_view,
+            "5": self._speed_test,
+            "6": lambda: self._add_port(),
+            "7": lambda: self._remove_port(),
+            "8": self._show_ports,
+            "9": self._service_status,
+        }
+        action = actions.get(choice)
+        if not action:
+            log.warning(f"no such option: {choice}")
+            ui.pause()
+            return
+        try:
+            action()
+        except SSHAutoError as exc:
+            log.error(exc.message)
+            if exc.hint:
+                log.warning(exc.hint)
+        except KeyboardInterrupt:
+            pass
+        ui.pause()
+
+    def _create_user(self):
+        ui.clear()
+        ui.header("create user")
+        username = ui.prompt("username")
+        password = ui.prompt("password")
+        expiry_raw = ui.prompt("expires in days [30]") or "30"
+        expiry = int(expiry_raw) if expiry_raw.isdigit() else 30
+        try:
+            user = self.users.create(username, password, expiry)
+            log.success(f"User '{user.username}' created.")
+            ui.kv_row("Username", user.username, color="\033[1;32m")
+            ui.kv_row("Password", password, color="\033[1;32m")
+            ui.kv_row("Expires", user.expires)
+        except Exception as e:
+            log.error(f"Failed to create user: {e}")
+        ui.pause()
+
+    def _delete_user(self):
+        ui.clear()
+        ui.header("delete user")
+        username = ui.prompt("username to delete")
+        self.users.delete(username)
+
+    def _list_users(self):
+        ui.clear()
+        ui.header("users", "group: sshauto-users")
+        rows = [[u.username, u.expires, "locked" if u.locked else "active"]
+                for u in self.users.list()]
+        ui.table(["username", "expires", "status"], rows)
+
+    def _live_view(self):
+        ui.clear()
+        ui.header("live connections")
+        stats = self.monitor.live_stats(sample_seconds=1.0)
+        ui.kv_row("Active tunnels", str(stats.active_connections))
+        ui.kv_row("Total accounts", str(stats.total_users))
+        ui.kv_row("Download", f"{stats.rx_kbps} kbps")
+        ui.kv_row("Upload", f"{stats.tx_kbps} kbps")
+
+    def _speed_test(self):
+        ui.clear()
+        ui.header("internet speed test")
+        mbps = self.monitor.speed_test()
+        if mbps is None:
+            log.error("speed test failed")
+        else:
+            ui.kv_row("Download speed", f"{mbps} Mbps")
+
+    def _add_port(self):
+        ui.clear()
+        ui.header("add custom port")
+        kind = ui.prompt("type (http/https)").lower()
+        port = int(ui.prompt("port number"))
+        self.ports.add(port, kind)
+
+    def _remove_port(self):
+        ui.clear()
+        ui.header("remove custom port")
+        kind = ui.prompt("type (http/https)").lower()
+        port = int(ui.prompt("port number"))
+        self.ports.remove(port, kind)
+
+    def _show_ports(self):
+        ui.clear()
+        ui.header("active relay ports")
+        all_ports = self.ports.list_all()
+        ui.kv_row("HTTP", ", ".join(map(str, all_ports["http"])))
+        ui.kv_row("HTTPS", ", ".join(map(str, all_ports["https"])))
+        data = state.load()
+        ui.kv_row("SSH backend (OpenSSH)", f"127.0.0.1:{data.get('ssh_backend_port')}")
+        ui.kv_row("SSH direct port", str(data.get("ssh_port")))
+
+    def _service_status(self):
+        ui.clear()
+        ui.header("service status")
+        from core.plugin_manager import PluginManager
+        PluginManager().status_all()
+
+    def _safe_live_stats(self):
+        try:
+            return self.monitor.live_stats(sample_seconds=0.3)
+        except Exception:
+            return None
+
+def main():
+    Dashboard().run()
+
+if __name__ == "__main__":
+    main()
