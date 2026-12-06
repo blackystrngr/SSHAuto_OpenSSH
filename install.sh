@@ -13,7 +13,7 @@
 #   SSHAUTO_REPO_URL, SSHAUTO_BRANCH
 set -euo pipefail
 
-REPO_URL="${SSHAUTO_REPO_URL:-https://github.com/blackystrngr/SSHAuto.git}"
+REPO_URL="${SSHAUTO_REPO_URL:-https://github.com/blackystrngr/SSHAuto_OpenSSH.git}"
 BRANCH="${SSHAUTO_BRANCH:-main}"
 APP_ROOT="/opt/sshauto"
 
