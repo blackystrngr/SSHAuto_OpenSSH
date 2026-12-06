@@ -229,3 +229,9 @@ def test_parse_cpu_and_netdev():
     text = "Inter-|\n face |\n  eth0: 100 1 0 0 0 0 0 0 200 1 0 0 0 0 0 0\n"
     assert metrics.parse_netdev(text, "eth0") == (100, 200)
     assert metrics.parse_netdev(text, "wlan9") is None
+
+
+def test_missing_optional_services_offer_an_install_target():
+    assert papi.INSTALL_TARGETS["badvpn-udpgw"]["job"] == "/udpgw"
+    assert {u for u in papi.INSTALL_TARGETS} <= {u for units, *_ in papi.SERVICES for u in units}
+    assert any(m == "POST" and p == "/udpgw" for m, p, *_ in PanelApi().routes)

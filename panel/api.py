@@ -35,6 +35,13 @@ SERVICES = [
     (("squid",), "Squid proxy", True, True),
     (("sshauto-panel",), "This panel", False, False),
 ]
+# optional services the panel can set up: where the "Install" button goes (a job, or the page that has its settings)
+INSTALL_TARGETS = {
+    "badvpn-udpgw": {"job": "/udpgw", "title": "Install UDP gateway",
+                     "body": "Compiles badvpn-udpgw (needs git, cmake and a few minutes) and runs it on 127.0.0.1:7300, reachable only through an SSH tunnel."},
+    "sshauto-dnsfilter": {"page": "protection"},
+    "squid": {"page": "network"},
+}
 RESTARTABLE = {u for units, _, _, ok in SERVICES if ok for u in units}
 
 LOG_SOURCES = {
@@ -126,6 +133,9 @@ class PanelApi:
             ("GET", r"/fail2ban", self.fail2ban_get, True),
             ("POST", r"/fail2ban", self.fail2ban_set, True),
             ("DELETE", r"/fail2ban", self.fail2ban_remove, True),
+            ("GET", r"/udpgw", self.udpgw_get, True),
+            ("POST", r"/udpgw", self.udpgw_set, True),
+            ("DELETE", r"/udpgw", self.udpgw_remove, True),
             ("GET", r"/doctor", self.doctor_get, True),
             ("POST", r"/doctor/repair", self.doctor_repair, True),
             ("POST", r"/speedtest", self.speedtest, True),
@@ -334,7 +344,8 @@ class PanelApi:
                 unit = next((n for n in names if info.get(n, {}).get("LoadState") == "loaded"), names[0])
                 status = "missing" if kv is None else kv.get("ActiveState", "unknown")
                 out.append({"unit": unit, "label": label, "state": status,
-                            "optional": optional, "restartable": restartable})
+                            "optional": optional, "restartable": restartable,
+                            "install": INSTALL_TARGETS.get(unit) if kv is None else None})
             return out
         return self._cached("services", 4, load)
 
@@ -471,6 +482,27 @@ class PanelApi:
             Shell.run(["systemctl", "disable", "--now", "fail2ban"], check=False, timeout=15)
         self._invalidate("services")
         return self._job("Turn off brute-force protection", run)
+
+    # ---- udpgw (optional, compiled from source) ------------------------------------------------
+    def udpgw_get(self, req):
+        from features.udpgw_service import UdpgwServiceFeature
+        return 200, {"installed": UdpgwServiceFeature().is_installed()}
+
+    def udpgw_set(self, req):
+        def run():
+            from features.udpgw_service import UdpgwServiceFeature
+            if not UdpgwServiceFeature().safe_install():
+                raise RuntimeError("UDP gateway install failed")
+        self._invalidate("services")
+        return self._job("Install UDP gateway", run)
+
+    def udpgw_remove(self, req):
+        def run():
+            Shell.run(["systemctl", "disable", "--now", "badvpn-udpgw"], check=False, timeout=20)
+            Path("/etc/systemd/system/badvpn-udpgw.service").unlink(missing_ok=True)
+            Shell.run(["systemctl", "daemon-reload"], check=False, timeout=10)
+        self._invalidate("services")
+        return self._job("Remove UDP gateway", run)
 
     # ---- doctor / jobs / tools ------------------------------------------------------------
     def doctor_get(self, req):

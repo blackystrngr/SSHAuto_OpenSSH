@@ -744,6 +744,12 @@ async function pageSystem(main, c) {
       const ok = x.state === "active", missing = x.state === "missing";
       return h("li", {}, h("span", { class: "dot " + (ok ? "good" : missing ? "" : "bad") }),
         h("div", { class: "main" }, h("b", {}, x.label), h("span", {}, `${x.unit} · ${missing ? (x.optional ? "not installed" : "missing") : x.state}`)),
+        missing && x.install && (x.install.page
+          ? h("a", { class: "btn small primary", href: "#/" + x.install.page }, "Set up")
+          : h("button", { class: "btn small primary", onclick: async () => {
+              if (!(await confirmBox({ title: x.install.title || `Install ${x.label}?`, body: x.install.body || "", action: "Install" }))) return;
+              try { await runJob(() => POST(x.install.job), x.install.title || "Install"); toast(`${x.label} installed`); } catch (e) { fail(e); }
+              loadServices(); } }, "Install")),
         x.restartable && !missing && h("button", { class: "btn small", onclick: async () => {
           if (["ws-ssh-proxy", "ssh-tunnel"].includes(x.unit) &&
               !(await confirmBox({ title: `Restart ${x.label}?`, body: "Open tunnels are dropped and clients reconnect.", action: "Restart" }))) return;

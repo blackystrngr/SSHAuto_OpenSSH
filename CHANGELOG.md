@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+- `ssh_tunnel` no longer crashes with `Logger.info() takes 2 positional arguments but 3 were given` (the logger accepts `%s` arguments; older OpenSSH falls back to `ChallengeResponseAuthentication`).
+
+### Added
+- System page: services that are not installed get an **Install** button (UDP gateway, installed as a job) or a **Set up** link (DNS filter, Squid) instead of just the text "not installed". New API: `GET/POST/DELETE /udpgw`.
+
 ### Changed
 - **OpenSSH replaces Dropbear as the tunnel backend.** Dropbear refuses logins beyond 30 unauthenticated connections (and 5 per source address). The tunnel now goes to a dedicated `sshd` on `127.0.0.1:110` (unit `ssh-tunnel`, own `sshd_config` and host keys under `/etc/sshauto/ssh-tunnel/`) with `MaxStartups 5000:30:10000`, `UsePAM no`, `PermitRootLogin no`, TCP forwarding on, keepalive 15 s. Installing migrates an existing Dropbear install: `dropbear-tunnel` is stopped and removed, state key `dropbear_port` becomes `ssh_backend_port`, feature `dropbear_service` becomes `ssh_tunnel`. Login lines are now `Accepted password for NAME from 127.x.y.z port N ssh2`; the relay's bandwidth attribution and `tools/sessions.py` read them from `journalctl -u ssh-tunnel`. The fail2ban Dropbear jail is gone (every tunnel login comes from loopback, so it could never ban anyone); the admin sshd jail stays.
 - **Bandwidth in the panel.** The relay counts upload (client to server) and download (server to client) bytes of every tunnel (the SSH stream, without TLS/WebSocket overhead) and saves totals to `/var/lib/sshauto/usage.json` every 15 s. Overview shows total Downloaded / Uploaded; Users shows Download / Upload per account. The account comes from Dropbear's login line (`Password auth succeeded ... from 127.x.y.z:PORT`, followed via `journalctl -f`), which matches the tunnel's backend socket; tunnels with no login (probes, failed logins, OpenSSH on 22) count in the total and in a small "not tied to an account" line. Closing audit lines now end with `up=N down=N`. Counting starts when the updated relay starts.
